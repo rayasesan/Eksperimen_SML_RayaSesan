@@ -1,0 +1,67 @@
+name: Preprocessing Dataset
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "titanic_raw/**"
+      - "preprocessing/**"
+      - "requirements.txt"
+      - ".github/workflows/preprocessing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preprocessing
+  cancel-in-progress: false
+
+jobs:
+  preprocess:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12.7
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.7"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run automated preprocessing
+        run: python preprocessing/automate_RayaSesan.py
+
+      - name: Validate processed dataset
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          raw = pd.read_csv("titanic_raw/train.csv")
+          df = pd.read_csv("titanic_preprocessed/titanic_processed.csv")
+          assert len(df) == len(raw), "Jumlah baris berubah"
+          assert df.isnull().sum().sum() == 0, "Masih ada missing value"
+          assert set(df["Survived"].unique()) == {0, 1}, "Target tidak valid"
+          print("Dataset valid:", df.shape)
+          PY
+
+      - name: Upload processed dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: titanic_preprocessed
+          path: titanic_preprocessed/
+          if-no-files-found: error
+
+      - name: Commit processed dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add titanic_preprocessed preprocessing/preprocessing_objects
+          if git diff --cached --quiet; then
+            echo "Dataset sudah versi terbaru."
+          else
+            git commit -m "chore: update processed dataset [skip ci]"
+            git push
+          fi

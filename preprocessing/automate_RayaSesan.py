@@ -1,8 +1,8 @@
-# automate_NamaKamu.py
+# automate_RayaSesan.py
+# Konversi tahapan preprocessing pada notebook Eksperimen menjadi proses otomatis.
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import StandardScaler, LabelEncoder
-from sklearn.model_selection import train_test_split
 import pickle
 import os
 
@@ -28,7 +28,7 @@ class TitanicPreprocessor:
         df_processed['FamilySize'] = df_processed['SibSp'] + df_processed['Parch'] + 1
         df_processed['IsAlone'] = (df_processed['FamilySize'] == 1).astype(int)
         
-        df_processed['Title'] = df_processed['Name'].str.extract(' ([A-Za-z]+)\.', expand=False)
+        df_processed['Title'] = df_processed['Name'].str.extract(r' ([A-Za-z]+)\.', expand=False)
         title_mapping = {
             'Mr': 'Mr', 'Miss': 'Miss', 'Mrs': 'Mrs', 'Master': 'Master',
             'Dr': 'Rare', 'Rev': 'Rare', 'Col': 'Rare', 'Major': 'Rare',
@@ -59,6 +59,7 @@ class TitanicPreprocessor:
         y = df_processed['Survived']
         
         # 6. Scaling
+        self.feature_columns = X.columns.tolist()
         X_scaled = self.scaler.fit_transform(X)
         
         # Save preprocessing objects
@@ -85,7 +86,7 @@ class TitanicPreprocessor:
         df_processed['FamilySize'] = df_processed['SibSp'] + df_processed['Parch'] + 1
         df_processed['IsAlone'] = (df_processed['FamilySize'] == 1).astype(int)
         
-        df_processed['Title'] = df_processed['Name'].str.extract(' ([A-Za-z]+)\.', expand=False)
+        df_processed['Title'] = df_processed['Name'].str.extract(r' ([A-Za-z]+)\.', expand=False)
         title_mapping = {
             'Mr': 'Mr', 'Miss': 'Miss', 'Mrs': 'Mrs', 'Master': 'Master',
             'Dr': 'Rare', 'Rev': 'Rare', 'Col': 'Rare', 'Major': 'Rare',
@@ -105,35 +106,15 @@ class TitanicPreprocessor:
         df_processed['Sex_encoded'] = self.le_sex.transform(df_processed['Sex'])
         
         categorical_cols = ['Pclass', 'Embarked', 'Title', 'CabinLetter', 'AgeGroup']
-        df_processed = pd.get_dummies(df_processed, columns=categorical_cols, drop_first=True)
+        df_processed = pd.get_dummies(df_processed, columns=categorical_cols)
         
         df_processed = df_processed.drop(columns=self.columns_to_drop + ['Sex'])
         
-        # Ensure all columns exist (for new data)
-        expected_columns = self.get_expected_columns()
-        for col in expected_columns:
-            if col not in df_processed.columns and col != 'Survived':
-                df_processed[col] = 0
-        
-        X = df_processed[expected_columns].drop('Survived', axis=1, errors='ignore')
-        X_scaled = self.scaler.transform(X)
-        
-        return X_scaled
-    
-    def get_expected_columns(self):
-        """Return expected columns after preprocessing"""
-        # This should be saved during fit
-        return ['SibSp', 'Parch', 'Fare', 'FamilySize', 'IsAlone', 'Sex_encoded',
-                'Pclass_2', 'Pclass_3', 'Embarked_Q', 'Embarked_S',
-                'Title_Miss', 'Title_Mr', 'Title_Mrs', 'Title_Rare',
-                'CabinLetter_B', 'CabinLetter_C', 'CabinLetter_D', 'CabinLetter_E',
-                'CabinLetter_F', 'CabinLetter_G', 'CabinLetter_T', 'CabinLetter_Unknown',
-                'AgeGroup_Teen', 'AgeGroup_Young Adult', 'AgeGroup_Adult', 'AgeGroup_Senior']
+        # Samakan kolom dengan hasil fit; dummy yang tidak muncul diisi 0
+        X = df_processed.reindex(columns=self.feature_columns, fill_value=0)
+        return self.scaler.transform(X)
 
-# Contoh penggunaan
 if __name__ == "__main__":
-    import os
-    
     # Get current directory
     current_dir = os.path.dirname(os.path.abspath(__file__))
     
@@ -145,7 +126,8 @@ if __name__ == "__main__":
     
     # Preprocess
     preprocessor = TitanicPreprocessor()
-    X_scaled, y, feature_names = preprocessor.fit_transform(data)
+    X_scaled, y, feature_names = preprocessor.fit_transform(
+        data, save_path=os.path.join(current_dir, 'preprocessing_objects'))
     
     print(f"Preprocessing selesai!")
     print(f"X shape: {X_scaled.shape}")
@@ -161,6 +143,11 @@ if __name__ == "__main__":
     np.save(os.path.join(output_dir, 'y.npy'), y.values)
     with open(os.path.join(output_dir, 'feature_names.pkl'), 'wb') as f:
         pickle.dump(feature_names, f)
+    
+    # Versi CSV: seluruh fitur + target, siap dilatih
+    processed = pd.DataFrame(X_scaled, columns=feature_names)
+    processed['Survived'] = y.values
+    processed.to_csv(os.path.join(output_dir, 'titanic_processed.csv'), index=False)
     
     print(f"\nData tersimpan di: {output_dir}/")
     
